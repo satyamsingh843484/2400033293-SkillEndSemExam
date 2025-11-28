@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Student Birthday Reminder</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+      padding: 18px;
+      background: #f7f8fa;
+      color: #111827;
+    }
+    h1 { margin-bottom: 6px; font-size: 20px; }
+    p { margin-top: 0; color: #4b5563; }
+
+    .card {
+      background: #fff;
+      border-radius: 10px;
+      padding: 16px;
+      box-shadow: 0 6px 18px rgba(30,41,59,0.06);
+      max-width: 780px;
+      margin-bottom: 16px;
+    }
+
+    .controls {
+      display:flex;
+      gap:8px;
+      flex-wrap:wrap;
+      margin-bottom:12px;
+    }
+
+    input[type="text"], input[type="date"] {
+      padding:8px 10px;
+      border-radius:8px;
+      border:1px solid #e6e9ef;
+      min-width:160px;
+    }
+    button {
+      background:#0ea5a4;
+      color:white;
+      border:none;
+      padding:8px 12px;
+      border-radius:8px;
+      cursor:pointer;
+    }
+    button.secondary {
+      background:#64748b;
+    }
+
+    .list {
+      margin-top:12px;
+    }
+    .list-item {
+      display:flex;
+      justify-content:space-between;
+      padding:8px 10px;
+      border-bottom:1px dashed #e6eef3;
+    }
+    .today {
+      background:#fffbeb;
+      border-radius:6px;
+      padding:8px;
+      margin-top:10px;
+    }
+
+    /* Toast container */
+    .toast-container {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      display:flex;
+      flex-direction:column;
+      gap:10px;
+      z-index: 9999;
+    }
+
+    .toast {
+      min-width: 240px;
+      max-width: 360px;
+      background: white;
+      border-left: 6px solid #06b6d4;
+      box-shadow: 0 8px 26px rgba(2,6,23,0.12);
+      padding: 12px 14px;
+      border-radius: 10px;
+      display:flex;
+      gap:10px;
+      align-items:center;
+      animation: slideUp .28s ease;
+    }
+    .toast .emoji { font-size:20px; }
+    .toast .msg { font-size:14px; color:#0f172a; }
+
+    @keyframes slideUp {
+      from { transform: translateY(12px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+
+    .muted { color:#6b7280; font-size:13px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Student Birthday Reminder</h1>
+    <p class="muted">Automatically checks students' birthdays (day & month) and shows notifications.</p>
+
+    <div class="controls">
+      <input id="nameInput" type="text" placeholder="Student name (e.g. Rahul)" />
+      <input id="dobInput" type="date" placeholder="Date of birth" />
+      <button id="addBtn">Add Student</button>
+      <button id="checkBtn" class="secondary">Check Now</button>
+    </div>
+
+    <div class="list card" style="box-shadow:none;">
+      <h3 style="margin:0 0 8px 0">All Students</h3>
+      <div id="studentsList"></div>
+    </div>
+
+    <div id="todaySection"></div>
+  </div>
+
+  <!-- Toasts -->
+  <div class="toast-container" id="toastContainer" aria-live="polite" aria-atomic="true"></div>
+
+  <script>
+    /* ---------------------------
+       Sample students (yyyy-mm-dd)
+       Edit or add more using the form.
+       --------------------------- */
+    let students = [
+      { name: "Rahul", dob: "2003-11-28" },
+      { name: "Priya", dob: "2004-05-10" },
+      { name: "Amit", dob: "2003-11-28" },
+      { name: "Sana", dob: "2005-12-05" }
+    ];
+
+    const studentsListEl = document.getElementById('studentsList');
+    const todaySection = document.getElementById('todaySection');
+    const toastContainer = document.getElementById('toastContainer');
+
+    function formatDob(isoDate) {
+      // isoDate: yyyy-mm-dd
+      if (!isoDate) return '';
+      const d = new Date(isoDate);
+      if (isNaN(d)) return isoDate;
+      return d.toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' });
+    }
+
+    function renderStudents() {
+      studentsListEl.innerHTML = '';
+      students.forEach((s, i) => {
+        const div = document.createElement('div');
+        div.className = 'list-item';
+        div.innerHTML = `
+          <div>
+            <strong>${escapeHtml(s.name)}</strong><div class="muted">${formatDob(s.dob)}</div>
+          </div>
+          <div>
+            <button onclick="removeStudent(${i})" class="secondary" style="background:#ef4444;padding:6px 8px;border-radius:8px;border:none;color:white;cursor:pointer">Delete</button>
+          </div>
+        `;
+        studentsListEl.appendChild(div);
+      });
+    }
+
+    function escapeHtml(text) {
+      return text.replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"}[m]));
+    }
+
+    function removeStudent(index) {
+      if (!confirm('Remove this student?')) return;
+      students.splice(index, 1);
+      renderStudents();
+      // re-check after change
+      checkBirthdays();
+    }
+
+    // returns mm-dd string
+    function mmddFromIso(iso) {
+      const d = new Date(iso);
+      if (isNaN(d)) return null;
+      const mm = String(d.getMonth() + 1).padStart(2,'0');
+      const dd = String(d.getDate()).padStart(2,'0');
+      return `${mm}-${dd}`;
+    }
+
+    function todayMmDd() {
+      const t = new Date();
+      const mm = String(t.getMonth()+1).padStart(2,'0');
+      const dd = String(t.getDate()).padStart(2,'0');
+      return `${mm}-${dd}`;
+    }
+
+    // show toast (auto remove after 5s)
+    function showToast(message, duration = 5000) {
+      const t = document.createElement('div');
+      t.className = 'toast';
+      t.innerHTML = `<div class="emoji">🎉</div><div class="msg">${escapeHtml(message)}</div>`;
+      toastContainer.appendChild(t);
+      setTimeout(() => {
+        t.style.opacity = '0';
+        t.style.transform = 'translateY(6px)';
+        setTimeout(() => t.remove(), 350);
+      }, duration);
+    }
+
+    // Primary logic: check birthdays
+    function checkBirthdays() {
+      const today = todayMmDd();
+      const matches = students.filter(s => mmddFromIso(s.dob) === today);
+
+      // Clear today's section
+      todaySection.innerHTML = '';
+
+      if (matches.length) {
+        // Display in-page summary
+        const box = document.createElement('div');
+        box.className = 'today';
+        box.innerHTML = `<strong>Birthdays today (${matches.length}):</strong><ul style="margin:8px 0 0 18px;">${matches.map(m => `<li>${escapeHtml(m.name)} — ${formatDob(m.dob)}</li>`).join('')}</ul>`;
+        todaySection.appendChild(box);
+
+        // Toast each
+        matches.forEach(m => {
+          showToast(`Today is ${m.name}'s birthday! Wish them 🎂`);
+        });
+
+        // For accessibility / fallback show alert (optional)
+        // Uncomment next line if you want a blocking alert:
+        // alert(matches.map(m => `${m.name} — ${formatDob(m.dob)}`).join('\\n'));
+      } else {
+        const no = document.createElement('div');
+        no.className = 'muted';
+        no.style.marginTop = '10px';
+        no.textContent = 'No birthdays today.';
+        todaySection.appendChild(no);
+      }
+    }
+
+    // Add student from form
+    document.getElementById('addBtn').addEventListener('click', () => {
+      const name = document.getElementById('nameInput').value.trim();
+      const dob = document.getElementById('dobInput').value;
+      if (!name || !dob) {
+        alert('Please provide both name and date of birth.');
+        return;
+      }
+      students.push({ name, dob });
+      document.getElementById('nameInput').value = '';
+      document.getElementById('dobInput').value = '';
+      renderStudents();
+      checkBirthdays();
+    });
+
+    // Manual check button
+    document.getElementById('checkBtn').addEventListener('click', checkBirthdays);
+
+    // Initial render & automatic check on load
+    renderStudents();
+    checkBirthdays();
+
+    // OPTIONAL: Refresh check at midnight (local) so next day auto-checks while page open
+    // Calculate ms until next local midnight:
+    (function scheduleMidnightCheck() {
+      const now = new Date();
+      const next = new Date(now.getFullYear(), now.getMonth(), now.getDate()+1, 0,0,5); // 00:00:05 next day
+      const ms = next - now;
+      setTimeout(() => {
+        checkBirthdays();
+        scheduleMidnightCheck(); // schedule again for subsequent days
+      }, ms);
+    })();
+  </script>
+</body>
+</html>
